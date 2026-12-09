@@ -78,33 +78,21 @@ func Render(cfg config.Config, Random *rand.Rand) (*image.RGBA, error) {
 		if maxCoord != 0 {
 			XPoint = int(math.Round((maxCoord - coord.X) / 2 / maxCoord * (float64(ScreenResolution) - 1)))
 			YPoint = int(math.Round((maxCoord - coord.Y) / 2 / maxCoord * (float64(ScreenResolution) - 1)))
-			if leftBoundY <= YPoint && YPoint < rightBoundY && leftBoundX <= XPoint && XPoint < rightBoundX {
-				PixelColor := PC.GetColor(cfg.Palette, coord.k)
-
-				pixel := Points[image.Point{X: XPoint, Y: YPoint}]
-				pixel.sumR += uint64(PixelColor.R)
-				pixel.sumG += uint64(PixelColor.G)
-				pixel.sumB += uint64(PixelColor.B)
-				pixel.count++
-				Points[image.Point{X: XPoint, Y: YPoint}] = pixel
-
-				if pixel.count > maxCount {
-					maxCount = pixel.count
-				}
+			if !(leftBoundY <= YPoint && YPoint < rightBoundY && leftBoundX <= XPoint && XPoint < rightBoundX) {
+				continue
 			}
-		} else {
-			PixelColor := PC.GetColor(cfg.Palette, coord.k)
+		}
+		PixelColor := PC.GetColor(cfg.Palette, coord.k)
 
-			pixel := Points[image.Point{X: XPoint, Y: YPoint}]
-			pixel.sumR += uint64(PixelColor.R)
-			pixel.sumG += uint64(PixelColor.G)
-			pixel.sumB += uint64(PixelColor.B)
-			pixel.count++
-			Points[image.Point{X: XPoint, Y: YPoint}] = pixel
+		pixel := Points[image.Point{X: XPoint, Y: YPoint}]
+		pixel.sumR += uint64(PixelColor.R)
+		pixel.sumG += uint64(PixelColor.G)
+		pixel.sumB += uint64(PixelColor.B)
+		pixel.count++
+		Points[image.Point{X: XPoint, Y: YPoint}] = pixel
 
-			if pixel.count > maxCount {
-				maxCount = pixel.count
-			}
+		if pixel.count > maxCount {
+			maxCount = pixel.count
 		}
 	}
 
@@ -112,7 +100,7 @@ func Render(cfg config.Config, Random *rand.Rand) (*image.RGBA, error) {
 		R := uint8(point.sumR / point.count)
 		G := uint8(point.sumG / point.count)
 		B := uint8(point.sumB / point.count)
-		img.SetRGBA(XY.X, XY.Y, color.RGBA{R: R, G: G, B: B, A: 255})
+		img.SetRGBA(XY.X-leftBoundX, XY.Y-leftBoundY, color.RGBA{R: R, G: G, B: B, A: 255})
 	}
 	return img, nil
 }
