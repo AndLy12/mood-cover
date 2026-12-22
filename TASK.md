@@ -74,12 +74,12 @@ goroutines и benchmark, который сравнивает время рабо
 Chaos Game и возвращать изображение. Например, контракт может выглядеть так:
 
 ```go
-type Random interface {
+type random interface {
 	Float64() float64
 	IntN(n int) int
 }
 
-func Render(config RenderConfig, rng Random) (*image.RGBA, error)
+func Render(config RenderConfig, rng random) (*image.RGBA, error)
 ```
 
 Это ориентир, а не обязательная сигнатура. Важно, чтобы рендерер не разбирал CLI-аргументы, не

@@ -1,0 +1,25 @@
+<div id="affine-demo">
+<label class="form-label">Преобразование<select class="form-select"><option>Перенос вправо на 2 и вверх на 1</option><option>Растяжение вдоль x в 2 раза</option><option>Поворот вокруг начала на 90° против часовой стрелки</option><option>Горизонтальный скос</option></select></label>
+<svg style="width:100%;height:265px" role="img" aria-label="Исходный треугольник показан пунктиром, результат — сплошной линией"></svg>
+<div aria-live="polite"></div></div>
+<script>
+{
+const root=document.getElementById('affine-demo'), plot=root.querySelector('svg'), select=root.querySelector('select');
+const points=[[1,1],[3,1],[1,2]];
+const maps=[(x,y)=>[x+2,y+1],(x,y)=>[2*x,y],(x,y)=>[-y,x],(x,y)=>[x+y,y]];
+function draw(){
+ const w=plot.clientWidth, k=Math.min((w-48)/9,48), ox=(w-4*k)/2, oy=205;
+ const X=x=>ox+x*k,Y=y=>oy-y*k;
+ const line=(x,y,u,v,s)=>'<line x1="'+X(x)+'" y1="'+Y(y)+'" x2="'+X(u)+'" y2="'+Y(v)+'" stroke="var(--'+s+')"/>';
+ const label=(x,y,t)=>'<text x="'+x+'" y="'+y+'" fill="var(--foreground)" font-size="12">'+t+'</text>';
+ let shape='';
+ for(let i=-2;i<=6;i++)shape+=line(i,-0.4,i,3.8,i===0?'foreground':'border')+label(X(i)-4,oy+18,i);
+ for(let i=0;i<=3;i++)shape+=line(-2.4,i,6.45,i,i===0?'foreground':'border')+(i?label(ox-14,Y(i)+4,i):'');
+ const result=points.map(([x,y])=>maps[select.selectedIndex](x,y));
+ const poly=p=>p.map(([x,y])=>X(x)+','+Y(y)).join(' ');
+ plot.innerHTML=shape+label(X(6.45),oy-6,'x')+label(ox+8,Y(3.8),'y')+'<polygon points="'+poly(result)+'" stroke="var(--viz-series-1)" fill="var(--viz-series-1)" fill-opacity=".16" stroke-width="3"/><polygon points="'+poly(points)+'" stroke="var(--foreground)" stroke-width="2" stroke-dasharray="5 4" fill="none"/>';
+ root.querySelector('[aria-live]').textContent='Сплошной контур: '+result.map(([x,y],i)=>'ABC'[i]+'′('+x+', '+y+')').join(' · ');
+}
+select.onchange=draw;new ResizeObserver(draw).observe(plot);draw();
+}
+</script>

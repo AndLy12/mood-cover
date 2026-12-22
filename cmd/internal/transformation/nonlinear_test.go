@@ -2,9 +2,11 @@ package transformation
 
 import (
 	"math"
+	"slices"
 	"testing"
 )
 
+// checkPoint проверяет конечность обеих координат и их совпадение с ожидаемой точкой с точностью 1e-9.
 func checkPoint(t *testing.T, x, y, wantX, wantY float64) {
 	t.Helper()
 	for _, v := range []float64{x, y} {
@@ -16,6 +18,8 @@ func checkPoint(t *testing.T, x, y, wantX, wantY float64) {
 		t.Fatalf("got (%g, %g), want (%g, %g)", x, y, wantX, wantY)
 	}
 }
+
+// TestNonlinearFunctions проверяет каждую формулу на известной точке и отдельно в начале координат.
 func TestNonlinearFunctions(t *testing.T) {
 	for _, tc := range []struct {
 		name               string
@@ -47,6 +51,8 @@ func TestNonlinearFunctions(t *testing.T) {
 		})
 	}
 }
+
+// TestNonLinearApply проверяет выбор нелинейной функции по её позиции в списке.
 func TestNonLinearApply(t *testing.T) {
 	nl := NonLinear{FunctionsWeights: []FunctionsWeights{{Name: "eyefish", Weight: 1}, {Name: "hyperbolic", Weight: 1}}}
 	for i, want := range [][2]float64{{1.5, 2}, {0.12, 4}} {
@@ -55,5 +61,35 @@ func TestNonLinearApply(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkPoint(t, x, y, want[0], want[1])
+	}
+}
+
+// TestNewNonLinear проверяет сохранение порядка и весов функций, а также отклонение неверных записей.
+func TestNewNonLinear(t *testing.T) {
+	nl, err := NewNonLinear([]string{"disc:0.5", "swirl:4", "eyefish:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []FunctionsWeights{{"disc", 0.5}, {"swirl", 4}, {"eyefish", 1}}
+	if !slices.Equal(nl.FunctionsWeights, want) {
+		t.Fatalf("got %v, want %v", nl.FunctionsWeights, want)
+	}
+	for _, field := range []string{"", "disc", "disc:", "disc:1:2", "missing:1", "disc:abc", "disc:0", "disc:-1", "disc:NaN", "disc:+Inf", "disc:-Inf"} {
+		t.Run("invalid/"+field, func(t *testing.T) {
+			if _, err := NewNonLinear([]string{"swirl:1", field}); err == nil {
+				t.Errorf("accepted %q", field)
+			}
+		})
+	}
+}
+
+// TestNonLinearApplyError проверяет передачу ошибки hyperbolic через метод Apply в начале координат.
+func TestNonLinearApplyError(t *testing.T) {
+	nl, err := NewNonLinear([]string{"eyefish:1", "hyperbolic:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := nl.Apply(0, 0, 1); err == nil {
+		t.Error("expected hyperbolic error at origin")
 	}
 }

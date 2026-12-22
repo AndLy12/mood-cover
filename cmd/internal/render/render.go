@@ -1,3 +1,5 @@
+// Package render строит изображение фрактала методом Chaos Game.
+// Для обеих осей используется общий масштаб, а цвет каждого пикселя усредняется по всем попаданиям.
 package render
 
 import (
@@ -7,35 +9,40 @@ import (
 	"math"
 	"math/rand/v2"
 	"moodcover/cmd/internal/config"
+	"moodcover/cmd/internal/palette"
 	"moodcover/cmd/internal/transformation"
 )
 
+// CoordinatesCoefficients хранит координаты точки и её положение на палитре до перевода в пиксели.
 type CoordinatesCoefficients struct {
 	X, Y, k float64
 }
 
-func Render(cfg config.Config, Random *rand.Rand) (*image.RGBA, error) {
+// Render строит изображение по проверенной конфигурации и переданному генератору случайных чисел.
+// На каждом шаге сначала применяется аффинное преобразование, затем нелинейное.
+// Точки, для которых нелинейная функция вернула ошибку, не попадают в изображение.
+func Render(cfg config.Config, random *rand.Rand) (*image.RGBA, error) {
 	Weights := make([]float64, 0)
 	for _, fw := range cfg.Functions.FunctionsWeights {
 		Weights = append(Weights, fw.Weight)
 	}
-	chaosGame := transformation.NewChaosGame(Weights, Random)
+	chaosGame := transformation.NewChaosGame(Weights, random)
 
 	x, y := 0.0, 0.0
 	var err error
+	// Для перевода точек в пиксели нужен общий масштаб, который станет известен после генерации.
 	CoordinatesHistory := make([]CoordinatesCoefficients, 0)
 
-	PC := PointColor{0.5}
+	PC := palette.PointColor{CurrentCoefficient: 0.5}
 	AmountNonLinerTransformation := len(cfg.Functions.FunctionsWeights)
 	AmountAffineTransformation := len(cfg.AffineParams.CoefficientsSet)
 
-	for _ = range cfg.Iterations {
+	for range cfg.Iterations {
 		IndexAffine := chaosGame.AffineRand(len(cfg.AffineParams.CoefficientsSet))
 		x, y = cfg.AffineParams.Apply(x, y, IndexAffine)
 
 		IndexNonLiner := chaosGame.NonLinearRand()
 		x, y, err = cfg.Functions.Apply(x, y, IndexNonLiner)
-
 		if err != nil {
 			continue
 		}
@@ -51,6 +58,7 @@ func Render(cfg config.Config, Random *rand.Rand) (*image.RGBA, error) {
 			maxY = math.Abs(coords.Y)
 		}
 	}
+	// Одинаковый масштаб по обеим осям сохраняет пропорции. Ограничение в 15 сдерживает влияние выбросов.
 	maxCoord := max(maxX, maxY)
 	if maxCoord > 15 {
 		maxCoord = 15.0
@@ -66,19 +74,21 @@ func Render(cfg config.Config, Random *rand.Rand) (*image.RGBA, error) {
 	img := image.NewRGBA(image.Rect(0, 0, cfg.Width, cfg.Height))
 	draw.Draw(img, img.Bounds(), image.White, image.Point{0, 0}, draw.Src)
 
+	// Из квадрата со стороной по большему размеру кадра вырезаем центральный прямоугольник.
 	leftBoundY := ScreenResolution/2 - cfg.Height/2
 	rightBoundY := leftBoundY + cfg.Height
 
 	leftBoundX := ScreenResolution/2 - cfg.Width/2
 	rightBoundX := leftBoundX + cfg.Width
 
-	var maxCount uint64 = 0
+	var maxCount uint64
 	var XPoint, YPoint int
 	for _, coord := range CoordinatesHistory {
 		if maxCoord != 0 {
 			XPoint = int(math.Round((maxCoord - coord.X) / 2 / maxCoord * (float64(ScreenResolution) - 1)))
 			YPoint = int(math.Round((maxCoord - coord.Y) / 2 / maxCoord * (float64(ScreenResolution) - 1)))
-			if !(leftBoundY <= YPoint && YPoint < rightBoundY && leftBoundX <= XPoint && XPoint < rightBoundX) {
+			if YPoint < leftBoundY || YPoint >= rightBoundY ||
+				XPoint < leftBoundX || XPoint >= rightBoundX {
 				continue
 			}
 		}
@@ -96,10 +106,11 @@ func Render(cfg config.Config, Random *rand.Rand) (*image.RGBA, error) {
 		}
 	}
 
+	// Цвет пикселя равен среднему цвету всех попаданий. Пиксели без попаданий остаются белыми.
 	for XY, point := range Points {
-		R := uint8(point.sumR / point.count)
-		G := uint8(point.sumG / point.count)
-		B := uint8(point.sumB / point.count)
+		R := uint8(point.sumR / point.count) // #nosec G115 -- Среднее значение канала из uint8 всегда находится в диапазоне [0, 255].
+		G := uint8(point.sumG / point.count) // #nosec G115 -- Среднее значение канала из uint8 всегда находится в диапазоне [0, 255].
+		B := uint8(point.sumB / point.count) // #nosec G115 -- Среднее значение канала из uint8 всегда находится в диапазоне [0, 255].
 		img.SetRGBA(XY.X-leftBoundX, XY.Y-leftBoundY, color.RGBA{R: R, G: G, B: B, A: 255})
 	}
 	return img, nil

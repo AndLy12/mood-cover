@@ -2,6 +2,7 @@ package transformation
 
 import "testing"
 
+// TestAffineApply проверяет тождественное преобразование, сдвиг, смешивание координат и выбор набора по индексу.
 func TestAffineApply(t *testing.T) {
 	identity := [6]float64{1, 0, 0, 0, 1, 0}
 	shift := [6]float64{1, 0, 4, 0, 1, -2}
