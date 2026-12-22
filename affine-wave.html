@@ -1,0 +1,33 @@
+<div id="wave-points">
+<h3>Кривая из двух аффинных преобразований</h3>
+<label class="form-label">Число точек <select class="form-select"><option>20</option><option>200</option><option>2000</option><option selected>30000</option></select></label>
+<svg style="width:100%;height:auto;display:block" role="img" aria-label="Симметричная зубчатая дуга с двумя высокими гребнями и впадиной посередине"></svg>
+</div>
+<script>
+{
+const root=document.getElementById('wave-points'), svg=root.querySelector('svg'), pick=root.querySelector('select');
+let x=0,y=0,seed=143;
+const points=[];
+for(let i=0;i<30000;i++){
+ seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+ if(seed<2147483648){[x,y]=[x/2,(y+x)/2]}else{[x,y]=[(x+1)/2,(y+1-x)/2]}
+ points.push([x,y]);
+}
+function draw(){
+ const w=Math.max(300,root.clientWidth),s=Math.min(w-56,640),l=(w-s)/2+7,b=.7*s+10;
+ svg.setAttribute('viewBox','0 0 '+w+' '+(b+29));
+ const X=x=>l+s*x,Y=y=>b-s*y;
+ let out='';
+ for(const t of [0,.25,.5,.75,1]){
+ out+='<path d="M'+X(t)+' 9V'+b+'" stroke="var(--border)"/><text x="'+X(t)+'" y="'+(b+18)+'" text-anchor="middle" fill="var(--foreground)" font-size="12">'+String(t).replace('.',',')+'</text>';
+ }
+ for(const t of [0,.25,.5,2/3]){
+ out+='<path d="M'+l+' '+Y(t)+'h'+s+'" stroke="var(--border)"/><text x="'+(l-5)+'" y="'+(Y(t)+4)+'" text-anchor="end" fill="var(--foreground)" font-size="12">'+(t===2/3?'⅔':String(t).replace('.',','))+'</text>';
+ }
+ let path='';
+ for(const [px,py] of points.slice(0,Number(pick.value))){path+='M'+X(px).toFixed(2)+' '+Y(py).toFixed(2)+'h.01'}
+ svg.innerHTML=out+'<path d="'+path+'" stroke="var(--viz-series-1)" stroke-width="2.2" stroke-linecap="round" fill="none"/>';
+}
+pick.onchange=draw;new ResizeObserver(draw).observe(root);draw();
+}
+</script>

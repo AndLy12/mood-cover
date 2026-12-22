@@ -1,0 +1,45 @@
+<div id="sine-warp">
+<h3>Изгиб прямой синусом</h3>
+<div class="viz-controls">
+<label class="form-label">Амплитуда A · <output>1</output><input class="form-range" type="range" min="0" max="2" step=".1" value="1"></label>
+<label class="form-label">Частота k · <output>1</output><input class="form-range" type="range" min="0" max="4" step=".25" value="1"></label>
+<label class="form-label">Координата x · <output>1.57</output><input class="form-range" aria-label="Координата x, в долях π/24" type="range" min="-48" max="48" step="1" value="12"></label>
+</div>
+<svg style="width:100%;height:265px;display:block" role="img" aria-label="Исходная прямая показана пунктиром, преобразованная — сплошной линией. Круг и ромб отмечают точку до и после преобразования."></svg>
+<div class="tabular-nums" aria-live="polite"></div>
+</div>
+<script>
+{
+const root=document.getElementById('sine-warp'), svg=root.querySelector('svg');
+const controls=Array.from(root.querySelectorAll('input')), outputs=root.querySelectorAll('output');
+const fmt=n=>(Math.abs(n)<.005?0:n).toLocaleString('ru-RU',{maximumFractionDigits:2});
+function draw(){
+ const [a,k,index]=controls.map(el=>Number(el.value)), x=index*Math.PI/24, y=a*Math.sin(k*x);
+ [a,k,x].forEach((value,i)=>outputs[i].textContent=fmt(value));
+ const w=Math.max(280,svg.clientWidth),left=38,right=w-20,mid=130,scale=48;
+ const px=t=>left+(right-left)*(t/(4*Math.PI)+.5),py=v=>mid-scale*v;
+ const line=(x1,y1,x2,y2,stroke)=>'<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="var(--'+stroke+')"/>';
+ const label=(x,y,t)=>'<text text-anchor="middle" x="'+x+'" y="'+y+'" font-size="12" fill="var(--foreground)">'+t+'</text>';
+ let out='';
+ for(let i=-2;i<=2;i++){
+  out+=line(left,py(i),right,py(i),'border')+label(left-15,py(i)+4,i);
+  const u=px(i*Math.PI);
+  out+=line(u,py(2),u,py(-2),i===0?'muted-foreground':'border')+label(u,248,['−2π','−π','0','π','2π'][i+2]);
+ }
+ let path='';
+ for(let j=0;j<=800;j++){
+  const t=(j/800-.5)*4*Math.PI;
+  path+=(j?'L':'M')+px(t).toFixed(2)+' '+py(a*Math.sin(k*t)).toFixed(2);
+ }
+ const u=px(x),v=py(y);
+ out+='<path d="'+path+'" stroke="var(--viz-series-1)" stroke-width="3" fill="none"/>';
+ out+='<path d="M'+left+' '+mid+'H'+right+'" stroke="var(--foreground)" stroke-dasharray="5 5" fill="none"/>';
+ out+=line(u,mid,u,v,'foreground')+'<circle cx="'+u+'" cy="'+mid+'" r="6" fill="var(--background)" stroke="var(--foreground)" stroke-width="2"/>';
+ out+='<path d="M'+u+' '+(v-5)+'l5 5 -5 5 -5 -5Z" fill="var(--viz-series-1)" stroke="var(--foreground)"/>';
+ svg.innerHTML=out;
+ root.querySelector('[aria-live]').textContent='Точка ('+fmt(x)+'; 0) → ('+fmt(x)+'; '+fmt(y)+')';
+}
+controls.forEach(el=>el.addEventListener('input',draw));
+new ResizeObserver(draw).observe(svg);draw();
+}
+</script>

@@ -1,0 +1,32 @@
+<div id="wave-step-demo">
+<h3>Один шаг chaos game</h3>
+<div class="viz-controls"><label class="form-label">Правило для следующего шага<select class="form-select"><option value="-1">Случайное</option><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label></div>
+<svg style="width:100%;height:265px;touch-action:none;display:block" role="img" aria-label="Поле для перемещения точки. Круг — текущая точка, ромб — следующая, мелкие точки — история."></svg>
+<div class="tabular-nums" aria-live="polite"></div>
+<div class="viz-row"><button type="button" class="btn">Сделать шаг</button><button type="button" class="btn">3000 случайных шагов</button><button type="button" class="btn">Сначала</button></div>
+</div>
+<script>
+{
+const root=document.getElementById('wave-step-demo'),svg=root.querySelector('svg'),sel=root.querySelector('select'),[one,many,reset]=root.querySelectorAll('button');
+const rand=()=>Math.floor(Math.random()*6),choose=()=>sel.value==='-1'?rand():Number(sel.value);
+let p=[.18,-.76],k=2,history=[],drag=false;
+function next([x,y],j){const u=(x+j)/6;return [u,.2*y-Math.sin(4*Math.PI*u)]}
+function step(){p=next(p,k);history.push(p);k=choose()}
+const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:3});
+function draw(){
+ const w=svg.clientWidth,L=29,R=w-16,X=x=>L+(R-L)*x,Y=y=>130-79*y,q=next(p,k);
+ let out='';
+ for(let i=0;i<=6;i++){const u=X(i/6);out+='<path d="M'+u+' 14V246" stroke="var(--border)"/><text x="'+u+'" y="260" text-anchor="middle" fill="var(--foreground)" font-size="12">'+(i===0?'0':i===6?'1':i+'/6')+'</text>'}
+ for(const v of [-1,0,1])out+='<path d="M'+L+' '+Y(v)+'H'+R+'" stroke="var(--border)"/><text x="4" y="'+(Y(v)+4)+'" fill="var(--foreground)" font-size="12">'+v+'</text>';
+ let dots='';for(const [x,y] of history)dots+='M'+X(x).toFixed(2)+' '+Y(y).toFixed(2)+'h.01';
+ const u=X(q[0]),v=Y(q[1]);
+ svg.innerHTML=out+'<path d="'+dots+'" fill="none" stroke="var(--viz-series-1)" stroke-width="2.5" stroke-linecap="round"/><path d="M'+X(p[0])+' '+Y(p[1])+'L'+u+' '+v+'" stroke="var(--muted-foreground)" stroke-dasharray="4 4"/><circle cx="'+X(p[0])+'" cy="'+Y(p[1])+'" r="7" fill="var(--background)" stroke="var(--foreground)" stroke-width="3"/><path d="M'+u+' '+(v-7)+'l7 7 -7 7 -7 -7Z" fill="var(--viz-series-2)" stroke="var(--foreground)"/>';
+ root.querySelector('[aria-live]').textContent='Правило '+k+' · ('+p.map(fmt).join('; ')+') → ('+q.map(fmt).join('; ')+') · Шагов: '+history.length;
+}
+function move(e){const r=svg.getBoundingClientRect();p=[Math.max(0,Math.min(1,(e.clientX-r.left-29)/(r.width-45))),Math.max(-1.45,Math.min(1.45,(130-e.clientY+r.top)/79))];draw()}
+svg.onpointerdown=e=>{drag=true;svg.setPointerCapture(e.pointerId);move(e)};
+svg.onpointermove=e=>{if(drag)move(e)};svg.onpointerup=svg.onpointercancel=()=>{drag=false};
+sel.onchange=()=>{k=choose();draw()};one.onclick=()=>{step();draw()};many.onclick=()=>{sel.value='-1';k=choose();for(let i=0;i<3000;i++)step();draw()};
+reset.onclick=()=>{p=[.18,-.76];sel.value='-1';k=2;history=[];draw()};new ResizeObserver(draw).observe(svg);draw();
+}
+</script>
