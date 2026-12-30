@@ -5,7 +5,6 @@ package main
 import (
 	"image/png"
 	"log"
-	"math/rand/v2"
 	"moodcover/cmd/internal/cli"
 	"moodcover/cmd/internal/config"
 	"moodcover/cmd/internal/render"
@@ -27,13 +26,7 @@ func main() {
 
 	log.Printf("Начинаю генерацию %d×%d, итераций: %d", resultConfig.Width, resultConfig.Height, resultConfig.Iterations)
 
-	Weights := make([]float64, len(resultConfig.Functions.FunctionsWeights))
-	for i, w := range resultConfig.Functions.FunctionsWeights {
-		Weights[i] = w.Weight
-	}
-	// #nosec G115 -- Положительность seed гарантирована методом Config.Validate.
-	Rand := rand.New(rand.NewPCG(uint64(resultConfig.Seed), 1))
-	img, err := render.Render(resultConfig, Rand)
+	img, err := render.Render(resultConfig)
 	if err != nil {
 		log.Fatal(err)
 	}
