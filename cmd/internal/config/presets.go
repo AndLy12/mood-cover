@@ -5,6 +5,7 @@ import (
 	"moodcover/cmd/internal/transformation"
 )
 
+// Presets связывает имена пресетов с функциями настройки конфигурации.
 var Presets = map[string]func(*Config){
 	"chill":  (*Config).chillPreset,
 	"energy": (*Config).energyPreset,

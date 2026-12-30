@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 )
 
+// Config хранит итоговые параметры рендера и путь к PNG.
 type Config struct {
 	Width        int
 	Height       int

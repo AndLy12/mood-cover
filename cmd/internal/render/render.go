@@ -39,29 +39,43 @@ func Render(cfg config.Config) (*image.RGBA, error) {
 	offset := image.Pt(size/2-cfg.Width/2, size/2-cfg.Height/2)
 	frame := image.Rect(0, 0, cfg.Width, cfg.Height).Add(offset)
 
-	workers := min(cfg.Iterations, cfg.Threads)
-	base, remainder := cfg.Iterations/workers, cfg.Iterations%workers
+	seed := cfg.Seed
+	if seed <= 0 {
+		return nil, fmt.Errorf("seed must be positive")
+	}
+	source := uint64(seed)
+	pixels := runWorkers(cfg.Iterations, cfg.Threads, func(index uint64, iterations int) buffer {
+		random := rand.New(rand.NewPCG(source, index))
+		game := transformation.NewChaosGame(weights, random)
+		return worker(cfg, iterations, game, frame)
+	})
+	return pixels.getImage(cfg.Width, cfg.Height), nil
+}
+
+// runWorkers распределяет итерации и объединяет локальные буферы по индексу воркера.
+func runWorkers(total, threads int, work func(uint64, int) buffer) buffer {
+	workers := min(total, threads)
+	base, remainder := total/workers, total%workers
 	results := make([]buffer, workers)
 	var wg sync.WaitGroup
-	for i := range workers {
+	for i := range results {
 		iterations := base
 		if i < remainder {
 			iterations++
 		}
+		index := uint64(i)
 		wg.Go(func() {
-			random := rand.New(rand.NewPCG(uint64(cfg.Seed), uint64(i)))
-			game := transformation.NewChaosGame(weights, random)
-			results[i] = worker(cfg, iterations, game, frame)
+			results[i] = work(index, iterations)
 		})
 	}
 	wg.Wait()
 
-	// Первый буфер уже принадлежит Render, поэтому отдельная итоговая мапа не нужна.
+	// Первый буфер уже принадлежит runWorkers, поэтому отдельная итоговая мапа не нужна.
 	pixels := results[0]
 	for _, partial := range results[1:] {
 		pixels.merge(partial)
 	}
-	return pixels.getImage(cfg.Width, cfg.Height), nil
+	return pixels
 }
 
 // worker округляет координаты только для записи пикселя. Следующий шаг использует исходные x и y.

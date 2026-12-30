@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"moodcover/cmd/internal/config"
 	"moodcover/cmd/internal/transformation"
+	"slices"
 	"testing"
 )
 
@@ -165,12 +166,60 @@ func TestRenderReturnsToFrame(t *testing.T) {
 
 // TestRenderParallel проверяет повторяемость при неделимом остатке и избытке воркеров.
 func TestRenderParallel(t *testing.T) {
-	for _, iterations := range []int{3, 1003} {
+	for _, tc := range []struct{ threads, iterations int }{{2, 1003}, {4, 1003}, {4, 3}} {
 		cfg := renderConfig()
-		cfg.Threads, cfg.Iterations = 4, iterations
+		cfg.Threads, cfg.Iterations = tc.threads, tc.iterations
 		first := renderImage(t, cfg, 42)
 		if len(paintedPixels(first)) == 0 || !bytes.Equal(first.Pix, renderImage(t, cfg, 42).Pix) {
-			t.Errorf("iterations=%d: expected a nonempty reproducible image", iterations)
+			t.Errorf("threads=%d iterations=%d: expected a nonempty reproducible image", tc.threads, tc.iterations)
+		}
+	}
+}
+
+// TestWorkerIterations проверяет нагрузку каждого воркера и общее число итераций.
+func TestWorkerIterations(t *testing.T) {
+	for _, tc := range []struct {
+		total, threads int
+		want           []int
+	}{
+		{7, 1, []int{7}},
+		{12, 4, []int{3, 3, 3, 3}},
+		{1003, 4, []int{251, 251, 251, 250}},
+		{3, 4, []int{1, 1, 1, 0}},
+	} {
+		loads := make([]int, tc.threads)
+		runWorkers(tc.total, tc.threads, func(index uint64, iterations int) buffer {
+			loads[index] = iterations
+			return buffer{}
+		})
+		sum := 0
+		for _, n := range loads {
+			sum += n
+		}
+		if sum != tc.total || !slices.Equal(loads, tc.want) {
+			t.Errorf("got %v (sum %d), want %v (sum %d)", loads, sum, tc.want, tc.total)
+		}
+	}
+}
+
+// TestWorkerOrder задаёт порядок готовности буферов без задержек по времени.
+func TestWorkerOrder(t *testing.T) {
+	point := image.Pt(2, 3)
+	want := pixelAccumulator{count: 3, sumR: 6, sumG: 12, sumB: 18}
+	for _, order := range [][]uint64{{0, 1, 2}, {2, 1, 0}, {1, 0, 2}} {
+		ready := []chan struct{}{make(chan struct{}), make(chan struct{}), make(chan struct{})}
+		close(ready[order[0]])
+		got := runWorkers(3, 3, func(index uint64, _ int) buffer {
+			<-ready[index]
+			v := index + 1
+			partial := buffer{point: {count: 1, sumR: v, sumG: 2 * v, sumB: 3 * v}}
+			if next := slices.Index(order, index) + 1; next < len(order) {
+				close(ready[order[next]])
+			}
+			return partial
+		})
+		if len(got) != 1 || got[point] != want {
+			t.Errorf("order %v: got %v, want %v", order, got, want)
 		}
 	}
 }
