@@ -7,7 +7,6 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"math"
 	"math/rand/v2"
 	"moodcover/cmd/internal/config"
 	"moodcover/cmd/internal/palette"
@@ -15,7 +14,8 @@ import (
 	"sync"
 )
 
-const maxCoord = 10.0
+// Для длинных траекторий повторяем генерацию вместо хранения всех точек в памяти.
+const maxCachedIterations = 1_000_000
 
 // pixelAccumulator хранит число попаданий и суммы каналов до усреднения.
 type pixelAccumulator struct {
@@ -29,34 +29,73 @@ func Render(cfg config.Config) (*image.RGBA, error) {
 	if cfg.Threads <= 0 || cfg.Iterations <= 0 {
 		return nil, fmt.Errorf("threads and iterations must be positive")
 	}
-	weights := make([]float64, len(cfg.Functions.FunctionsWeights))
-	for i, fw := range cfg.Functions.FunctionsWeights {
-		weights[i] = fw.Weight
-	}
-
-	// Центральная обрезка сохраняет один масштаб по обеим осям.
-	size := max(cfg.Width, cfg.Height)
-	offset := image.Pt(size/2-cfg.Width/2, size/2-cfg.Height/2)
-	frame := image.Rect(0, 0, cfg.Width, cfg.Height).Add(offset)
-
 	seed := cfg.Seed
 	if seed <= 0 {
 		return nil, fmt.Errorf("seed must be positive")
 	}
-	source := uint64(seed)
-	pixels := runWorkers(cfg.Iterations, cfg.Threads, func(index uint64, iterations int) buffer {
-		random := rand.New(rand.NewPCG(source, index))
-		game := transformation.NewChaosGame(weights, random)
-		return worker(cfg, iterations, game, frame)
-	})
-	return pixels.getImage(cfg.Width, cfg.Height), nil
+	return render(cfg, uint64(seed), cfg.Iterations <= maxCachedIterations), nil
 }
 
-// runWorkers распределяет итерации и объединяет локальные буферы по индексу воркера.
-func runWorkers(total, threads int, work func(uint64, int) buffer) buffer {
+// render использует одинаковые траектории при сохранении точек и при повторной генерации.
+func render(cfg config.Config, source uint64, cache bool) *image.RGBA {
+	weights := make([]float64, len(cfg.Functions.FunctionsWeights))
+	for i, fw := range cfg.Functions.FunctionsWeights {
+		weights[i] = fw.Weight
+	}
+	generate := func(index uint64, iterations int, emit func(sample)) {
+		random := rand.New(rand.NewPCG(source, index))
+		game := transformation.NewChaosGame(weights, random)
+		worker(cfg, iterations, game, emit)
+	}
+	parts := runWorkers(cfg.Iterations, cfg.Threads, func(index uint64, iterations int) trajectory {
+		var part trajectory
+		if cache {
+			part.points = make([]sample, 0, iterations)
+		}
+		generate(index, iterations, func(s sample) {
+			part.area.add(s.x, s.y)
+			if cache {
+				part.points = append(part.points, s)
+			}
+		})
+		return part
+	})
+	var area bounds
+	for _, part := range parts {
+		if b := part.area; b.valid {
+			area.add(b.minX, b.minY)
+			area.add(b.maxX, b.maxY)
+		}
+	}
+	if !area.valid {
+		return buffer{}.getImage(cfg.Width, cfg.Height)
+	}
+	view := area.fit(cfg.Width, cfg.Height)
+	results := runWorkers(cfg.Iterations, cfg.Threads, func(index uint64, iterations int) buffer {
+		pixels := make(buffer)
+		plot := func(s sample) { pixels.add(view.project(s), s.c) }
+		if cache {
+			for _, s := range parts[index].points {
+				plot(s)
+			}
+		} else {
+			generate(index, iterations, plot)
+		}
+		return pixels
+	})
+	return mergeBuffers(results).getImage(cfg.Width, cfg.Height)
+}
+
+type trajectory struct {
+	area   bounds
+	points []sample
+}
+
+// runWorkers распределяет итерации и возвращает результаты в порядке индексов.
+func runWorkers[T any](total, threads int, work func(uint64, int) T) []T {
 	workers := min(total, threads)
 	base, remainder := total/workers, total%workers
-	results := make([]buffer, workers)
+	results := make([]T, workers)
 	var wg sync.WaitGroup
 	for i := range results {
 		iterations := base
@@ -69,8 +108,11 @@ func runWorkers(total, threads int, work func(uint64, int) buffer) buffer {
 		})
 	}
 	wg.Wait()
+	return results
+}
 
-	// Первый буфер уже принадлежит runWorkers, поэтому отдельная итоговая мапа не нужна.
+// mergeBuffers использует первый буфер для накопления итоговых сумм.
+func mergeBuffers(results []buffer) buffer {
 	pixels := results[0]
 	for _, partial := range results[1:] {
 		pixels.merge(partial)
@@ -78,14 +120,12 @@ func runWorkers(total, threads int, work func(uint64, int) buffer) buffer {
 	return pixels
 }
 
-// worker округляет координаты только для записи пикселя. Следующий шаг использует исходные x и y.
-func worker(cfg config.Config, iterations int, game *transformation.ChaosGame, frame image.Rectangle) buffer {
-	pixels := make(buffer)
+// worker передаёт только видимые точки, сохраняя состояние траектории за границами кадра.
+func worker(cfg config.Config, iterations int, game *transformation.ChaosGame, emit func(sample)) {
 	x, y := 0.0, 0.0
 	pc := palette.PointColor{CurrentCoefficient: 0.5}
 	functions := len(cfg.Functions.FunctionsWeights)
 	affine := len(cfg.AffineParams.CoefficientsSet)
-	last := float64(max(cfg.Width, cfg.Height) - 1)
 
 	for range iterations {
 		a := game.AffineRand(affine)
@@ -98,23 +138,21 @@ func worker(cfg config.Config, iterations int, game *transformation.ChaosGame, f
 		}
 		// Даже точка за границей кадра влияет на цвет следующей точки.
 		k := pc.GetCoefficient(functions, affine, f, a)
-		point := image.Pt(
-			int(math.Round((maxCoord-x)/(2*maxCoord)*last)),
-			int(math.Round((maxCoord-y)/(2*maxCoord)*last)),
-		)
-		if !point.In(frame) {
-			continue
+		s := sample{x: x, y: y}
+		if s.visible() {
+			s.c = palette.GetColor(cfg.Palette, k)
+			emit(s)
 		}
-		point = point.Sub(frame.Min)
-		c := palette.GetColor(cfg.Palette, k)
-		pixel := pixels[point]
-		pixel.count++
-		pixel.sumR += uint64(c.R)
-		pixel.sumG += uint64(c.G)
-		pixel.sumB += uint64(c.B)
-		pixels[point] = pixel
 	}
-	return pixels
+}
+
+func (pixels buffer) add(point image.Point, c color.RGBA) {
+	pixel := pixels[point]
+	pixel.count++
+	pixel.sumR += uint64(c.R)
+	pixel.sumG += uint64(c.G)
+	pixel.sumB += uint64(c.B)
+	pixels[point] = pixel
 }
 
 // merge складывает суммы и счётчики, сохраняя вес каждого попадания.

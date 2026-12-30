@@ -26,7 +26,7 @@ func writeReport(cfg Config, results map[int]Result) error {
 	var b strings.Builder
 	c := cfg.RenderConfig
 	base := results[1]
-	fmt.Fprintf(&b, "# Mood Cover — benchmark\n\n- Размер %d × %d\n- Итерации %d\n- Seed %d\n- Палитра %s\n- Область до обрезки от −10 до 10 по обеим осям\n", c.Width, c.Height, c.Iterations, c.Seed, c.Palette)
+	fmt.Fprintf(&b, "# Mood Cover — benchmark\n\n- Размер %d × %d\n- Итерации %d\n- Seed %d\n- Палитра %s\n- Автокадрирование по точкам в диапазоне от −5 до 5 по обеим осям\n", c.Width, c.Height, c.Iterations, c.Seed, c.Palette)
 	var functions []string
 	for _, f := range c.Functions.FunctionsWeights {
 		functions = append(functions, fmt.Sprintf("%s:%g", f.Name, f.Weight))
