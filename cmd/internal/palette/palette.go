@@ -77,7 +77,7 @@ func (pc *PointColor) GetCoefficient(
 
 // GetColor возвращает непрозрачный цвет, линейно интерполируя каналы RGB между соседними цветами.
 // Палитра должна существовать, а k должен лежать в диапазоне от 0 до 1 включительно.
-func (pc *PointColor) GetColor(paletteName string, k float64) color.RGBA {
+func GetColor(paletteName string, k float64) color.RGBA {
 	colors := Palettes[paletteName]
 
 	lt := int(float64(len(colors)-1) * k)

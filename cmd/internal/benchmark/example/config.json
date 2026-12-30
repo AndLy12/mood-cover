@@ -1,0 +1,13 @@
+{
+  "preset": "chill",
+  "width": 960,
+  "height": 540,
+  "iterations": 1000000,
+  "seed": 42,
+  "palette": "neon",
+  "functions": ["swirl:1", "eyefish:0.1"],
+  "affine_params": [
+    [0.85, -0.15, -2.2, 0.15, 0.85, 0.45],
+    [0.85, 0.15, 2.2, -0.15, 0.85, -0.45]
+  ]
+}

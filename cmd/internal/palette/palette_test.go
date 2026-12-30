@@ -24,7 +24,6 @@ func TestGetCoefficient(t *testing.T) {
 
 // TestGetColor проверяет края палитры warm, её середину и округление промежуточного цвета.
 func TestGetColor(t *testing.T) {
-	pc := PointColor{}
 	for _, tc := range []struct {
 		k    float64
 		want color.RGBA
@@ -34,7 +33,7 @@ func TestGetColor(t *testing.T) {
 		{0.5, color.RGBA{240, 91, 48, 255}},
 		{1, color.RGBA{255, 227, 107, 255}},
 	} {
-		if got := pc.GetColor("warm", tc.k); got != tc.want {
+		if got := GetColor("warm", tc.k); got != tc.want {
 			t.Errorf("warm(%g) = %v, want %v", tc.k, got, tc.want)
 		}
 	}
@@ -55,13 +54,13 @@ func TestPaletteIntervals(t *testing.T) {
 			}
 			for i, want := range colors {
 				k := float64(i) / float64(len(colors)-1)
-				if got := pc.GetColor(name, k); got != want {
+				if got := GetColor(name, k); got != want {
 					t.Errorf("k=%g: got %v, want %v", k, got, want)
 				}
 			}
 		})
 	}
-	if got := pc.GetColor("neon", 0.125); got != (color.RGBA{211, 43, 204, 255}) {
+	if got := GetColor("neon", 0.125); got != (color.RGBA{211, 43, 204, 255}) {
 		t.Errorf("neon midpoint = %v", got)
 	}
 }

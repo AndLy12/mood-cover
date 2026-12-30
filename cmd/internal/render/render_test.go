@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"image"
 	"image/color"
-	"math/rand/v2"
 	"moodcover/cmd/internal/config"
 	"moodcover/cmd/internal/transformation"
+	"slices"
 	"testing"
 )
 
@@ -22,8 +22,8 @@ func renderConfig() config.Config {
 // renderImage запускает рендер с заданным seed и проверяет наличие изображения и его границы.
 func renderImage(t *testing.T, cfg config.Config, seed int) *image.RGBA {
 	t.Helper()
-	// #nosec G115 -- Положительность seed гарантирована методом Config.Validate.
-	img, err := Render(cfg, rand.New(rand.NewPCG(uint64(seed), 1)))
+	cfg.Seed = seed
+	img, err := Render(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,12 +74,12 @@ func TestRenderBlendsHits(t *testing.T) {
 	cfg := renderConfig()
 	cfg.Iterations = 2
 	cfg.AffineParams = *transformation.NewAffine([][6]float64{{0, 0, 1, 0, 0, 0}, {0, 0, 1, 0, 0, 0}})
-	// С генератором PCG(11, 1) сначала выбирается индекс 0, затем 1.
+	// С генератором PCG(6, 0) сначала выбирается индекс 0, затем 1.
 	// В палитре warm коэффициентам 0,25 и 0,625 соответствуют цвета (174, 78, 42) и (245, 127, 47).
 	want := color.RGBA{(174 + 245) / 2, (78 + 127) / 2, (42 + 47) / 2, 255}
-	pixels := paintedPixels(renderImage(t, cfg, 11))
-	if len(pixels) != 1 || pixels[image.Pt(0, 32)] != want {
-		t.Fatalf("painted pixels %v, want only (0,32) with %v", pixels, want)
+	pixels := paintedPixels(renderImage(t, cfg, 6))
+	if len(pixels) != 1 || pixels[image.Pt(27, 32)] != want {
+		t.Fatalf("painted pixels %v, want only (27,32) with %v", pixels, want)
 	}
 }
 
@@ -91,10 +91,10 @@ func TestRenderCenteredCrop(t *testing.T) {
 		x, y          float64
 		want          image.Point
 	}{
-		// В квадрате 8×8 точки попадают в пиксели (0, 4) и (4, 0).
+		// При масштабе ±10 eyefish переводит единицу в 1,5. В квадрате 8×8 получаем (3, 4) и (4, 3).
 		// При обрезке до четырёх пикселей по короткой стороне с каждого края убираются два пикселя.
-		{"landscape", 8, 4, 1, 0, image.Pt(0, 2)},
-		{"portrait", 4, 8, 0, 1, image.Pt(2, 0)},
+		{"landscape", 8, 4, 1, 0, image.Pt(3, 2)},
+		{"portrait", 4, 8, 0, 1, image.Pt(2, 3)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := renderConfig()
@@ -114,7 +114,7 @@ func TestRenderSkippedPoints(t *testing.T) {
 		name, function string
 		y              float64
 	}{
-		{"outside_crop", "eyefish", 1},
+		{"outside_crop", "hyperbolic", 8},
 		{"undefined_at_origin", "hyperbolic", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -143,5 +143,83 @@ func TestRenderPreset(t *testing.T) {
 				t.Fatalf("only %d painted pixels", len(pixels))
 			}
 		})
+	}
+}
+
+// TestRenderReturnsToFrame проверяет, что точка вне кадра сохраняет координаты и влияет на цвет.
+func TestRenderReturnsToFrame(t *testing.T) {
+	cfg := renderConfig()
+	cfg.Width, cfg.Height, cfg.Iterations = 101, 101, 2
+	cfg.Functions.FunctionsWeights[0].Name = "hyperbolic"
+	// PCG(6, 0) выбирает сначала (0, 12.5), затем (0, 12.5 - 0.875*y).
+	// На оси Y функция hyperbolic сохраняет y. Вторая точка (0, 1.5625) попадает в кадр.
+	cfg.AffineParams = *transformation.NewAffine([][6]float64{
+		{0, 0, 0, 0, 0, 12.5},
+		{0, 0, 0, 0, -0.875, 12.5},
+	})
+	pixels := paintedPixels(renderImage(t, cfg, 6))
+	want := color.RGBA{245, 127, 47, 255}
+	if len(pixels) != 1 || pixels[image.Pt(50, 42)] != want {
+		t.Fatalf("got %v, want only (50,42) with %v", pixels, want)
+	}
+}
+
+// TestRenderParallel проверяет повторяемость при неделимом остатке и избытке воркеров.
+func TestRenderParallel(t *testing.T) {
+	for _, tc := range []struct{ threads, iterations int }{{2, 1003}, {4, 1003}, {4, 3}} {
+		cfg := renderConfig()
+		cfg.Threads, cfg.Iterations = tc.threads, tc.iterations
+		first := renderImage(t, cfg, 42)
+		if len(paintedPixels(first)) == 0 || !bytes.Equal(first.Pix, renderImage(t, cfg, 42).Pix) {
+			t.Errorf("threads=%d iterations=%d: expected a nonempty reproducible image", tc.threads, tc.iterations)
+		}
+	}
+}
+
+// TestWorkerIterations проверяет нагрузку каждого воркера и общее число итераций.
+func TestWorkerIterations(t *testing.T) {
+	for _, tc := range []struct {
+		total, threads int
+		want           []int
+	}{
+		{7, 1, []int{7}},
+		{12, 4, []int{3, 3, 3, 3}},
+		{1003, 4, []int{251, 251, 251, 250}},
+		{3, 4, []int{1, 1, 1, 0}},
+	} {
+		loads := make([]int, tc.threads)
+		runWorkers(tc.total, tc.threads, func(index uint64, iterations int) buffer {
+			loads[index] = iterations
+			return buffer{}
+		})
+		sum := 0
+		for _, n := range loads {
+			sum += n
+		}
+		if sum != tc.total || !slices.Equal(loads, tc.want) {
+			t.Errorf("got %v (sum %d), want %v (sum %d)", loads, sum, tc.want, tc.total)
+		}
+	}
+}
+
+// TestWorkerOrder задаёт порядок готовности буферов без задержек по времени.
+func TestWorkerOrder(t *testing.T) {
+	point := image.Pt(2, 3)
+	want := pixelAccumulator{count: 3, sumR: 6, sumG: 12, sumB: 18}
+	for _, order := range [][]uint64{{0, 1, 2}, {2, 1, 0}, {1, 0, 2}} {
+		ready := []chan struct{}{make(chan struct{}), make(chan struct{}), make(chan struct{})}
+		close(ready[order[0]])
+		got := runWorkers(3, 3, func(index uint64, _ int) buffer {
+			<-ready[index]
+			v := index + 1
+			partial := buffer{point: {count: 1, sumR: v, sumG: 2 * v, sumB: 3 * v}}
+			if next := slices.Index(order, index) + 1; next < len(order) {
+				close(ready[order[next]])
+			}
+			return partial
+		})
+		if len(got) != 1 || got[point] != want {
+			t.Errorf("order %v: got %v, want %v", order, got, want)
+		}
 	}
 }
